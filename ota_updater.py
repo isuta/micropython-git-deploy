@@ -1,4 +1,3 @@
-# ota_updater.py
 # GitHubのRaw URLからファイルをダウンロードし、Pico W上のファイルを更新する
 
 import urequests
@@ -6,19 +5,30 @@ import os
 import machine
 import time
 
+# ダミー関数: boot.pyから実際の関数が渡されるまでのプレースホルダー
+def _dummy_callback():
+    pass
+
 class OTAUpdater:
-    def __init__(self, user, repo, branch, files_to_update=['main.py']):
+    def __init__(self, user, repo, branch, files_to_update=['main.py'], 
+                 blink_start_cb=_dummy_callback, blink_stop_cb=_dummy_callback):
         """
         OTA Updaterの初期化
         :param user: GitHubユーザー名
         :param repo: GitHubリポジトリ名
         :param branch: 更新をチェックするブランチ名 (例: 'main' や 'develop')
         :param files_to_update: 更新対象のファイル名リスト
+        :param blink_start_cb: ダウンロード開始前に呼び出すLED点滅開始関数
+        :param blink_stop_cb: ダウンロード終了またはエラー時に呼び出すLED点滅停止関数
         """
         self.user = user
         self.repo = repo
         self.branch = branch
         self.files_to_update = files_to_update
+        
+        # LED制御コールバックを保存
+        self.blink_start_cb = blink_start_cb
+        self.blink_stop_cb = blink_stop_cb
         
         # GitHub Raw ContentのベースURL
         self.base_url = f"https://raw.githubusercontent.com/{user}/{repo}/{branch}/"
@@ -79,17 +89,21 @@ class OTAUpdater:
         remote_version = self._get_remote_version()
         if remote_version is None:
             print("Update failed: Could not get remote version.")
+            self.blink_stop_cb() # 失敗時は点滅を停止
             return
 
+        # ダウンロード処理開始前に点滅を開始
+        self.blink_start_cb() 
+        
         for filename in self.files_to_update:
             file_url = self.base_url + filename
-            print(f"  Downloading {filename}...")
+            print(f"  Downloading {filename}...")
             
             try:
                 # 1. ファイルをダウンロード
                 response = urequests.get(file_url)
                 if response.status_code != 200:
-                    print(f"  [ERROR] Failed to download {filename}: HTTP {response.status_code}")
+                    print(f"  [ERROR] Failed to download {filename}: HTTP {response.status_code}")
                     response.close()
                     continue
                 
@@ -103,11 +117,11 @@ class OTAUpdater:
                 if filename in os.listdir():
                     os.remove(filename)
                 os.rename(temp_filename, filename)
-                print(f"  {filename} updated successfully.")
+                print(f"  {filename} updated successfully.")
                 
             except Exception as e:
-                print(f"  [CRITICAL ERROR] Failed to update {filename}: {e}")
-                # 失敗した場合、次のファイルに進むか、処理を中断するかは設計による
+                print(f"  [CRITICAL ERROR] Failed to update {filename}: {e}")
+                self.blink_stop_cb() # 致命的なエラー時は点滅を停止
                 return # 致命的なエラーとして中断
 
         # 4. バージョンファイルを更新
@@ -120,12 +134,9 @@ class OTAUpdater:
 
         # 5. 更新を適用するために再起動
         print("Update complete. Soft rebooting in 3 seconds...")
+        
+        # 点滅を停止（再起動で停止するが念のため）
+        self.blink_stop_cb() 
+        
         time.sleep(3)
         machine.reset()
-
-
-# --- 使用例 ---
-# secrets.pyから設定がロードされます。
-# ota = OTAUpdater(GITHUB_USER, GITHUB_REPO, UPDATE_BRANCH)
-# if ota.check_for_updates():
-#     ota.download_and_install_update()
