@@ -34,7 +34,7 @@ class OTAUpdater:
         self.base_url = f"https://raw.githubusercontent.com/{user}/{repo}/{branch}/"
 
         # バージョン管理ファイル名
-        self.version_file_name = '.current_version'
+        self.version_file_name = 'current_version'
 
         print(f"OTA Initialized for branch: {self.branch}")
 
